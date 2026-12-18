@@ -8,7 +8,7 @@ Extract the piano from an MP3 or WAV recording, transcribe it into MIDI, and ren
 
 ```bash
 git clone https://github.com/basenji992/Piano-MIDI-Mac.git
-cd Piano-MIDI-Mac
+cd PianoStem2MIDI
 ```
 
 ### 2. Add the SoundFont and audio files
