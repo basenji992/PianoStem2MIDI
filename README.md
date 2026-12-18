@@ -66,6 +66,24 @@ bash render.command --no-separation # Direct transcription
 
 Separated results are saved in `output/<song-name>/`; direct results are saved in `output/<song-name>/no-separation/`. Both modes can be run on the same recording without overwriting each other's results.
 
+For example, after running both modes on `your-song.mp3`:
+
+```text
+output/
+└── your-song/
+    ├── Piano-separated.wav
+    ├── Piano-separated.mp3
+    ├── Piano.mid
+    ├── Salamander-Piano.wav
+    ├── Salamander-Piano.mp3
+    └── no-separation/
+        ├── Piano.mid
+        ├── Salamander-Piano.wav
+        └── Salamander-Piano.mp3
+```
+
+The song directory is named after the input filename without its extension. The internal separation cache marker (`.separation-source.txt`) is omitted from the example.
+
 | File | Description | Mode |
 | --- | --- | --- |
 | `Piano-separated.wav` | Estimated piano stem from the original recording | Separation only |
