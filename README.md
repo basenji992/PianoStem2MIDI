@@ -7,7 +7,7 @@ Extract the piano from an MP3 or WAV recording, transcribe it into MIDI, and ren
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/basenji992/Piano-MIDI-Mac.git
+git clone https://github.com/basenji992/PianoStem2MIDI.git
 cd PianoStem2MIDI
 ```
 
@@ -18,7 +18,7 @@ Download [Salamander C5 Light v2.7](https://sites.google.com/view/hed-sounds/sal
 Place `SALC5-Light-SF-v2_7.zip` and your MP3 or WAV files in the repository root. **Do not extract the ZIP.**
 
 ```text
-Piano-MIDI-Mac/
+PianoStem2MIDI/
 ├── pipeline.py
 ├── pyproject.toml
 ├── render.command
