@@ -1,6 +1,6 @@
 # Piano MIDI Mac
 
-Extract the piano from an MP3, transcribe it into MIDI, and render it using a sampled Yamaha C5 grand piano — all with a single command on macOS.
+Extract the piano from an MP3 or WAV file, transcribe it into MIDI, and render it using a sampled Yamaha C5 grand piano — all with a single command on macOS.
 
 ## Quick start
 
@@ -13,11 +13,11 @@ git clone https://github.com/basenji992/Piano-MIDI-Mac.git
 cd Piano-MIDI-Mac
 ```
 
-### 2. Download the piano SoundFont and add your MP3 files
+### 2. Download the piano SoundFont and add your audio files
 
 Download [Salamander C5 Light v2.7](https://sites.google.com/view/hed-sounds/salamander-c5-light) (the lightweight SF2 version, 15.2 MB ZIP).
 
-Place `SALC5-Light-SF-v2_7.zip` and your MP3 files in the repository's root directory, next to `render.command`. **Do not extract the ZIP.**
+Place `SALC5-Light-SF-v2_7.zip` and your MP3 or WAV files in the repository's root directory, next to `render.command`. **Do not extract the ZIP.**
 
 ```text
 Piano-MIDI-Mac/
@@ -25,10 +25,11 @@ Piano-MIDI-Mac/
 ├── pipeline.py
 ├── pyproject.toml
 ├── SALC5-Light-SF-v2_7.zip
-└── your-song.mp3
+├── your-song.mp3
+└── another-song.wav
 ```
 
-You can add multiple MP3 files to process them in one run.
+You can add multiple MP3 or WAV files to process them in one run. Use distinct filenames before the extension to avoid output directory collisions.
 
 ### 3. Run the pipeline
 
@@ -38,7 +39,7 @@ From the repository directory, run:
 (command -v uv >/dev/null 2>&1 || brew install uv) && uv add --python 3.11 soundfile && bash render.command
 ```
 
-That's it! The script installs the remaining dependencies, downloads the pretrained separation model, and processes all MP3 files in the root directory. No file paths or model arguments are required.
+That's it! The script installs the remaining dependencies, downloads the pretrained separation model, and processes all MP3 and WAV files in the root directory. No file paths or model arguments are required.
 
 The first command also adds the SoundFile dependency required for saving WAV files with TorchAudio. After the initial setup, simply run `bash render.command` for subsequent songs.
 
@@ -69,5 +70,5 @@ The pipeline runs locally on the CPU. Python 3.11 and the Python dependencies ar
 - Piano separation and transcription are not always perfect, especially when the recording contains vocals or other instruments.
 - Listen to `Piano-separated.mp3` to check the separation quality.
 - Rerunning the script reuses the separated WAV if the input and separation settings are unchanged. To force separation again, delete that song's `Piano-separated.wav` or `.separation-source.txt` from its output directory.
-- Reruns overwrite generated files but never modify the original MP3 files.
+- Reruns overwrite generated files but never modify the original audio files.
 - The SoundFont is distributed separately; see its download page for usage terms.
