@@ -1,0 +1,127 @@
+"""Separate piano first, transcribe with the official CLI, render using C5."""
+from pathlib import Path
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+ROOT = Path(__file__).resolve().parent
+SOUND_ZIP = ROOT / "SALC5-Light-SF-v2_7.zip"
+OUT = ROOT / "output"
+
+
+def run(*args):
+    args = [str(a) for a in args]
+    print("\n> " + subprocess.list2cmdline(args), flush=True)
+    subprocess.run(args, check=True)
+
+
+def require_file(path):
+    if not path.is_file() or path.stat().st_size == 0:
+        raise RuntimeError(f"出力ファイルがありません: {path}")
+
+
+def soundfont():
+    # Read only the actual SF2 member; no extraction of unrelated ZIP entries.
+    with zipfile.ZipFile(SOUND_ZIP) as z:
+        candidates = [i for i in z.infolist() if not i.is_dir()
+                      and Path(i.filename).name.casefold() == "salc5light2.sf2"]
+        if len(candidates) != 1:
+            raise RuntimeError("ZIP 内の SalC5Light2.sf2 を一意に特定できません。")
+        directory = ROOT / ".work"
+        directory.mkdir(exist_ok=True)
+        sf = directory / "SalC5Light2.sf2"
+        with z.open(candidates[0]) as src, sf.open("wb") as dst:
+            shutil.copyfileobj(src, dst)
+        with sf.open("rb") as f:
+            header = f.read(12)
+        if header[:4] != b"RIFF" or header[8:12] != b"sfbk":
+            raise RuntimeError("SoundFont ファイルが不正です。")
+        return sf
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def mp3(src, dst, bitrate="320k"):
+    run("ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", src,
+        "-map", "0:a:0", "-c:a", "libmp3lame", "-b:a", bitrate, dst)
+    require_file(dst)
+
+
+def process(song, sf):
+    # Preserve all characters in filenames; no shell expansion of arguments.
+    dest = OUT / song.stem
+    dest.mkdir(parents=True, exist_ok=True)
+    stem = dest / "Piano-separated.wav"
+    stem_mp3 = dest / "Piano-separated.mp3"
+    midi = dest / "Piano.mid"
+    wav = dest / "Salamander-Piano.wav"
+    rendered_mp3 = dest / "Salamander-Piano.mp3"
+    fingerprint = digest(song) + "\nhtdemucs_6s|demucs-4.0.1|float32|cpu|overlap-0.25|shifts-1\n"
+    marker = dest / ".separation-source.txt"
+    print(f"\n===== {song.name} =====", flush=True)
+    with tempfile.TemporaryDirectory(prefix="job-", dir=ROOT / ".work") as tmp:
+        work = Path(tmp)
+        # Reuse a completed stem if the input and separation settings match.
+        if (stem.is_file() and stem.stat().st_size > 44 and marker.is_file()
+                and marker.read_text() == fingerprint):
+            print("[1/3] 完成済みピアノ分離音源を再利用します。", flush=True)
+        else:
+            print("[1/3] HTDemucs 6s: ピアノを分離", flush=True)
+            input_wav = work / "input.wav"
+            run("ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", song,
+                "-map", "0:a:0", "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", input_wav)
+            run(sys.executable, "-m", "demucs", "-n", "htdemucs_6s", "--two-stems=piano",
+                "--float32", "--overlap", "0.25", "--shifts", "1", "-d", "cpu",
+                "-o", work / "stems", input_wav)
+            result = work / "stems" / "htdemucs_6s" / "input" / "piano.wav"
+            require_file(result)
+            os.replace(result, stem)
+            marker.write_text(fingerprint)
+            # Never reuse MIDI or rendered audio from a different input.
+            for stale in (stem_mp3, midi, wav, rendered_mp3):
+                stale.unlink(missing_ok=True)
+        # Official Transkun 2.0.1 CLI specifically uses pydub.from_mp3.
+        # Keep the lossless separated WAV and provide a 320 kbps MP3 for CLI input.
+        mp3(stem, work / "Piano-separated.mp3")
+        os.replace(work / "Piano-separated.mp3", stem_mp3)
+        print("[2/3] Transkun V2: ピアノ分離音源だけを採譜", flush=True)
+        run("transkun", stem_mp3, work / "Piano.mid", "--device", "cpu")
+        require_file(work / "Piano.mid")
+        with (work / "Piano.mid").open("rb") as f:
+            if f.read(4) != b"MThd":
+                raise RuntimeError("MIDI ヘッダーが不正です。")
+        os.replace(work / "Piano.mid", midi)
+        print("[3/3] FluidSynth + Salamander C5: 高品質ピアノ再生", flush=True)
+        run("fluidsynth", "-ni", "-g", "0.5", "-r", "44100", "-T", "wav",
+            "-F", work / "Salamander-Piano.wav", sf, midi)
+        require_file(work / "Salamander-Piano.wav")
+        mp3(work / "Salamander-Piano.wav", work / "Salamander-Piano.mp3")
+        os.replace(work / "Salamander-Piano.wav", wav)
+        os.replace(work / "Salamander-Piano.mp3", rendered_mp3)
+    print(f"完了: {dest}", flush=True)
+
+
+def main():
+    songs = sorted(p for p in ROOT.iterdir() if p.is_file() and p.suffix.lower() == ".mp3"
+                   and not p.name.startswith("."))
+    if not songs:
+        raise SystemExit("MP3 を同じフォルダに置いてください。")
+    if len({p.stem.casefold() for p in songs}) != len(songs):
+        raise SystemExit("同じファイル名の MP3 が複数あります。名前を変更してください。")
+    sf = soundfont()
+    for song in songs:
+        process(song, sf)
+
+
+if __name__ == "__main__":
+    main()
