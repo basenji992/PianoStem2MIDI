@@ -12,9 +12,9 @@ if [ ! -f SALC5-Light-SF-v2_7.zip ]; then
     exit 1
 fi
 shopt -s nullglob nocaseglob
-songs=( *.mp3 )
+songs=( *.mp3 *.wav )
 if [ "${#songs[@]}" -eq 0 ]; then
-    echo 'MP3 を render.command と同じフォルダに置いてください。' >&2
+    echo 'MP3 または WAV を render.command と同じフォルダに置いてください。' >&2
     exit 1
 fi
 missing=()
