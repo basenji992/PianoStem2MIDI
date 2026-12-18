@@ -111,6 +111,25 @@ def process(song, sf):
     print(f"完了: {dest}", flush=True)
 
 
+def check_wav_output():
+    """Fail before inference if Demucs cannot save a float WAV."""
+    try:
+        import torch
+        from demucs.audio import save_audio
+
+        with tempfile.TemporaryDirectory(prefix="piano-wav-check-") as tmp:
+            probe = Path(tmp) / "probe.wav"
+            save_audio(torch.zeros((2, 256)), str(probe), samplerate=44100,
+                       as_float=True)
+            require_file(probe)
+    except Exception as exc:
+        raise SystemExit(
+            "Demucs cannot save WAV audio. Run 'uv sync --python 3.11' "
+            "and check the SoundFile/libsndfile installation. "
+            f"Original error: {exc}"
+        ) from exc
+
+
 def main():
     songs = sorted(p for p in ROOT.iterdir() if p.is_file() and p.suffix.lower() in {".mp3", ".wav"}
                    and not p.name.startswith("."))
@@ -119,6 +138,7 @@ def main():
     if len({p.stem.casefold() for p in songs}) != len(songs):
         raise SystemExit("拡張子を除いたファイル名が重複しています。名前を変更してください。")
     sf = soundfont()
+    check_wav_output()
     for song in songs:
         process(song, sf)
 
