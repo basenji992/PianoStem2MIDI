@@ -13,10 +13,35 @@ SOUND_ZIP = ROOT / "SALC5-Light-SF-v2_7.zip"
 OUT = ROOT / "output"
 
 
-def run(*args):
+DRUM_PRESET_WARNING = "fluidsynth: warning: No preset found on channel 9 [bank=128 prog=0]"
+
+
+def run(*args, ignore_stderr_line=None):
     args = [str(a) for a in args]
     print("\n> " + subprocess.list2cmdline(args), flush=True)
-    subprocess.run(args, check=True)
+    if ignore_stderr_line is None:
+        subprocess.run(args, check=True)
+        return
+    # Filter only the known harmless startup diagnostic on successful renders.
+    # Keep stdout live and preserve every other warning and all failure output.
+    result = subprocess.run(args, stderr=subprocess.PIPE, text=True, errors="replace")
+    for line in result.stderr.splitlines(keepends=True):
+        if result.returncode or line.rstrip("\r\n") != ignore_stderr_line:
+            sys.stderr.write(line)
+    sys.stderr.flush()
+    result.check_returncode()
+
+
+def render_piano(sf, midi, output):
+    from mido import MidiFile
+
+    # Channel 9 (zero-based) is reserved for percussion in General MIDI.
+    # Only ignore the missing drum preset if the MIDI never uses that channel.
+    uses_drums = any(getattr(message, "channel", None) == 9
+                     for track in MidiFile(midi).tracks for message in track)
+    run("fluidsynth", "-ni", "-g", "0.5", "-r", "44100", "-T", "wav",
+        "-F", output, sf, midi,
+        ignore_stderr_line=None if uses_drums else DRUM_PRESET_WARNING)
 
 
 def require_file(path):
@@ -95,15 +120,14 @@ def process(song, sf):
         mp3(stem, work / "Piano-separated.mp3")
         os.replace(work / "Piano-separated.mp3", stem_mp3)
         print("[2/3] Transkun V2: ピアノ分離音源だけを採譜", flush=True)
-        run(sys.executable, "-m", "transkun.transcribe", stem_mp3, work / "Piano.mid", "--device", "cpu")
+        run(sys.executable, ROOT / "transkun_inference.py", stem_mp3, work / "Piano.mid", "--device", "cpu")
         require_file(work / "Piano.mid")
         with (work / "Piano.mid").open("rb") as f:
             if f.read(4) != b"MThd":
                 raise RuntimeError("MIDI ヘッダーが不正です。")
         os.replace(work / "Piano.mid", midi)
         print("[3/3] FluidSynth + Salamander C5: 高品質ピアノ再生", flush=True)
-        run("fluidsynth", "-ni", "-g", "0.5", "-r", "44100", "-T", "wav",
-            "-F", work / "Salamander-Piano.wav", sf, midi)
+        render_piano(sf, midi, work / "Salamander-Piano.wav")
         require_file(work / "Salamander-Piano.wav")
         mp3(work / "Salamander-Piano.wav", work / "Salamander-Piano.mp3")
         os.replace(work / "Salamander-Piano.wav", wav)

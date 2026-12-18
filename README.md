@@ -75,3 +75,10 @@ The pipeline uses Python 3.11. No separate Transkun source download is needed. S
 - Reruns overwrite generated files but never modify the original audio files.
 - The SoundFont is distributed separately; see its download page for usage terms.
 - Platform support depends on the availability of compatible PyTorch 2.5.1 and other dependency builds for your OS and CPU architecture.
+
+## Runtime diagnostics
+
+- The Transkun inference wrapper bypasses gradient checkpointing when gradients are disabled and explicitly selects the non-reentrant API otherwise. It uses the same CLI, model, and transcription settings.
+- Model loading first requests `weights_only=True`. If the installed Transkun package's bundled `pretrained/2.0.pt` contains unsupported training metadata, it retries that bundled checkpoint only with `weights_only=False`. This relies on trusting the installed package and its model file; never replace them with an untrusted checkpoint. Custom checkpoint paths do not get this fallback. This is not a security upgrade for the pinned PyTorch version.
+- FluidSynth initializes a percussion channel even for piano-only MIDI. The pipeline omits the exact missing default percussion preset diagnostic only when MIDI channel 10 (zero-based channel 9) is unused and rendering succeeds. Other warnings and errors are retained.
+- Run the focused regression tests with `uv run --python 3.11 python -m unittest discover -s tests`.
