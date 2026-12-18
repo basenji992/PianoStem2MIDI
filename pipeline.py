@@ -112,12 +112,12 @@ def process(song, sf):
 
 
 def main():
-    songs = sorted(p for p in ROOT.iterdir() if p.is_file() and p.suffix.lower() == ".mp3"
+    songs = sorted(p for p in ROOT.iterdir() if p.is_file() and p.suffix.lower() in {".mp3", ".wav"}
                    and not p.name.startswith("."))
     if not songs:
-        raise SystemExit("MP3 を同じフォルダに置いてください。")
+        raise SystemExit("MP3 または WAV を同じフォルダに置いてください。")
     if len({p.stem.casefold() for p in songs}) != len(songs):
-        raise SystemExit("同じファイル名の MP3 が複数あります。名前を変更してください。")
+        raise SystemExit("拡張子を除いたファイル名が重複しています。名前を変更してください。")
     sf = soundfont()
     for song in songs:
         process(song, sf)
