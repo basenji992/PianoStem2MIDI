@@ -95,7 +95,7 @@ def process(song, sf):
         mp3(stem, work / "Piano-separated.mp3")
         os.replace(work / "Piano-separated.mp3", stem_mp3)
         print("[2/3] Transkun V2: ピアノ分離音源だけを採譜", flush=True)
-        run("transkun", stem_mp3, work / "Piano.mid", "--device", "cpu")
+        run(sys.executable, "-m", "transkun.transcribe", stem_mp3, work / "Piano.mid", "--device", "cpu")
         require_file(work / "Piano.mid")
         with (work / "Piano.mid").open("rb") as f:
             if f.read(4) != b"MThd":
@@ -137,6 +137,12 @@ def main():
         raise SystemExit("MP3 または WAV を同じフォルダに置いてください。")
     if len({p.stem.casefold() for p in songs}) != len(songs):
         raise SystemExit("拡張子を除いたファイル名が重複しています。名前を変更してください。")
+    if not SOUND_ZIP.is_file():
+        raise SystemExit(f"Place {SOUND_ZIP.name} in the project directory (do not extract it).")
+    missing = [name for name in ("ffmpeg", "ffprobe", "fluidsynth") if shutil.which(name) is None]
+    if missing:
+        raise SystemExit("Missing executables on PATH: " + ", ".join(missing)
+                         + ". See the installation instructions in README.md.")
     sf = soundfont()
     check_wav_output()
     for song in songs:
