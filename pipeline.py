@@ -1,5 +1,6 @@
-"""Separate piano first, transcribe with the official CLI, render using C5."""
+"""Optionally separate piano, transcribe with Transkun, and render using C5."""
 from pathlib import Path
+import argparse
 import hashlib
 import os
 import shutil
@@ -82,51 +83,65 @@ def mp3(src, dst, bitrate="320k"):
     require_file(dst)
 
 
-def process(song, sf):
+def process(song, sf, *, no_separation=False):
     # Preserve all characters in filenames; no shell expansion of arguments.
     dest = OUT / song.stem
+    if no_separation:
+        # Keep direct and separated results side by side without overwriting either.
+        dest = dest / "no-separation"
     dest.mkdir(parents=True, exist_ok=True)
     stem = dest / "Piano-separated.wav"
     stem_mp3 = dest / "Piano-separated.mp3"
     midi = dest / "Piano.mid"
     wav = dest / "Salamander-Piano.wav"
     rendered_mp3 = dest / "Salamander-Piano.mp3"
-    fingerprint = digest(song) + "\nhtdemucs_6s|demucs-4.0.1|float32|cpu|overlap-0.25|shifts-1\n"
-    marker = dest / ".separation-source.txt"
     print(f"\n===== {song.name} =====", flush=True)
     with tempfile.TemporaryDirectory(prefix="job-", dir=ROOT / ".work") as tmp:
         work = Path(tmp)
-        # Reuse a completed stem if the input and separation settings match.
-        if (stem.is_file() and stem.stat().st_size > 44 and marker.is_file()
-                and marker.read_text() == fingerprint):
-            print("[1/3] 完成済みピアノ分離音源を再利用します。", flush=True)
+        if no_separation:
+            # Transkun's CLI reads MP3. Pass existing MP3s through unchanged;
+            # convert WAV inputs only in the temporary work directory.
+            transcription_input = song
+            if song.suffix.lower() == ".wav":
+                transcription_input = work / "input.mp3"
+                mp3(song, transcription_input)
+            print("[1/2] Transkun V2: 原音を直接採譜（音源分離なし）", flush=True)
         else:
-            print("[1/3] HTDemucs 6s: ピアノを分離", flush=True)
-            input_wav = work / "input.wav"
-            run("ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", song,
-                "-map", "0:a:0", "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", input_wav)
-            run(sys.executable, "-m", "demucs", "-n", "htdemucs_6s", "--two-stems=piano",
-                "--float32", "--overlap", "0.25", "--shifts", "1", "-d", "cpu",
-                "-o", work / "stems", input_wav)
-            result = work / "stems" / "htdemucs_6s" / "input" / "piano.wav"
-            require_file(result)
-            os.replace(result, stem)
-            marker.write_text(fingerprint)
-            # Never reuse MIDI or rendered audio from a different input.
-            for stale in (stem_mp3, midi, wav, rendered_mp3):
-                stale.unlink(missing_ok=True)
-        # Official Transkun 2.0.1 CLI specifically uses pydub.from_mp3.
-        # Keep the lossless separated WAV and provide a 320 kbps MP3 for CLI input.
-        mp3(stem, work / "Piano-separated.mp3")
-        os.replace(work / "Piano-separated.mp3", stem_mp3)
-        print("[2/3] Transkun V2: ピアノ分離音源だけを採譜", flush=True)
-        run(sys.executable, ROOT / "transkun_inference.py", stem_mp3, work / "Piano.mid", "--device", "cpu")
+            fingerprint = digest(song) + "\nhtdemucs_6s|demucs-4.0.1|float32|cpu|overlap-0.25|shifts-1\n"
+            marker = dest / ".separation-source.txt"
+            # Reuse a completed stem if the input and separation settings match.
+            if (stem.is_file() and stem.stat().st_size > 44 and marker.is_file()
+                    and marker.read_text() == fingerprint):
+                print("[1/3] 完成済みピアノ分離音源を再利用します。", flush=True)
+            else:
+                print("[1/3] HTDemucs 6s: ピアノを分離", flush=True)
+                input_wav = work / "input.wav"
+                run("ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", song,
+                    "-map", "0:a:0", "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", input_wav)
+                run(sys.executable, "-m", "demucs", "-n", "htdemucs_6s", "--two-stems=piano",
+                    "--float32", "--overlap", "0.25", "--shifts", "1", "-d", "cpu",
+                    "-o", work / "stems", input_wav)
+                result = work / "stems" / "htdemucs_6s" / "input" / "piano.wav"
+                require_file(result)
+                os.replace(result, stem)
+                marker.write_text(fingerprint)
+                # Never reuse MIDI or rendered audio from a different input.
+                for stale in (stem_mp3, midi, wav, rendered_mp3):
+                    stale.unlink(missing_ok=True)
+            # Official Transkun 2.0.1 CLI specifically uses pydub.from_mp3.
+            # Keep the lossless separated WAV and provide a 320 kbps MP3 for CLI input.
+            mp3(stem, work / "Piano-separated.mp3")
+            os.replace(work / "Piano-separated.mp3", stem_mp3)
+            transcription_input = stem_mp3
+            print("[2/3] Transkun V2: ピアノ分離音源だけを採譜", flush=True)
+        run(sys.executable, ROOT / "transkun_inference.py", transcription_input, work / "Piano.mid", "--device", "cpu")
         require_file(work / "Piano.mid")
         with (work / "Piano.mid").open("rb") as f:
             if f.read(4) != b"MThd":
                 raise RuntimeError("MIDI ヘッダーが不正です。")
         os.replace(work / "Piano.mid", midi)
-        print("[3/3] FluidSynth + Salamander C5: 高品質ピアノ再生", flush=True)
+        step = "[2/2]" if no_separation else "[3/3]"
+        print(f"{step} FluidSynth + Salamander C5: 高品質ピアノ再生", flush=True)
         render_piano(sf, midi, work / "Salamander-Piano.wav")
         require_file(work / "Salamander-Piano.wav")
         mp3(work / "Salamander-Piano.wav", work / "Salamander-Piano.mp3")
@@ -154,7 +169,11 @@ def check_wav_output():
         ) from exc
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Transcribe and render piano recordings.")
+    parser.add_argument("--no-separation", action="store_true",
+                        help="Skip Demucs and transcribe the original audio directly.")
+    args = parser.parse_args(argv)
     songs = sorted(p for p in ROOT.iterdir() if p.is_file() and p.suffix.lower() in {".mp3", ".wav"}
                    and not p.name.startswith("."))
     if not songs:
@@ -168,9 +187,10 @@ def main():
         raise SystemExit("Missing executables on PATH: " + ", ".join(missing)
                          + ". See the installation instructions in README.md.")
     sf = soundfont()
-    check_wav_output()
+    if not args.no_separation:
+        check_wav_output()
     for song in songs:
-        process(song, sf)
+        process(song, sf, no_separation=args.no_separation)
 
 
 if __name__ == "__main__":

@@ -29,6 +29,6 @@ unset VIRTUAL_ENV
 export UV_PROJECT_ENVIRONMENT="$PWD/.venv"
 export PYTHONUNBUFFERED=1
 uv sync --python 3.11
-uv run --no-sync python pipeline.py
+uv run --no-sync python pipeline.py "$@"
 printf '\n完了: %s/output\n' "$PWD"
 if [ "$(uname -s)" = Darwin ]; then open "$PWD/output" || true; fi
